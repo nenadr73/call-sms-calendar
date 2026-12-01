@@ -40,6 +40,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getLong(KEY_LAST_SYNC_RUN, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SYNC_RUN, value).apply()
 
+    var lastSyncLog: String
+        get() = prefs.getString(KEY_LAST_SYNC_LOG, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_SYNC_LOG, value).apply()
+
     companion object {
         private const val KEY_TARGET_CALENDAR_ID = "target_calendar_id"
         private const val KEY_AUTO_SYNC = "auto_sync"
@@ -49,5 +53,6 @@ class PrefsManager(context: Context) {
         private const val KEY_INCLUDE_SMS_BODY = "include_sms_body"
         private const val KEY_LOOKBACK_DAYS = "lookback_days"
         private const val KEY_LAST_SYNC_RUN = "last_sync_run"
+        private const val KEY_LAST_SYNC_LOG = "last_sync_log"
     }
 }

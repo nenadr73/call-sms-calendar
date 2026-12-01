@@ -177,5 +177,17 @@
             android:layout_marginTop="12dp"
             android:text="Sinhronizuj sada" />
 
+        <TextView
+            android:id="@+id/tvSyncDiag"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="#11000000"
+            android:fontFamily="monospace"
+            android:padding="10dp"
+            android:text="Dijagnostika: još nije pokrenuto."
+            android:textIsSelectable="true"
+            android:textSize="12sp" />
+
     </LinearLayout>
 </ScrollView>

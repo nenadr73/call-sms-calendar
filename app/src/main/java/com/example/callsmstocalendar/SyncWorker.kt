@@ -20,7 +20,11 @@ class SyncWorker(
         if (!prefs.autoSyncEnabled) {
             return Result.success()
         }
-        SyncEngine.syncNow(applicationContext)
+        try {
+            SyncEngine.syncNow(applicationContext, source = "Pozadina")
+        } catch (e: Exception) {
+            prefs.lastSyncLog = "[Pozadina] Greška: ${e.javaClass.simpleName}: ${e.message}"
+        }
         return Result.success()
     }
 

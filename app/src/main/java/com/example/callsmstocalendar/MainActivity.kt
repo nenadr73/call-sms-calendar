@@ -76,7 +76,7 @@ class MainActivity : AppCompatActivity() {
         updatePermissionStatus()
         updateLastSyncLabel()
         if (prefs.autoSyncEnabled && hasAllPermissions() && prefs.targetCalendarId > 0) {
-            runSyncInBackground(silent = true)
+            runSyncInBackground(silent = true, source = "Otvaranje")
         }
     }
 
@@ -178,25 +178,33 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             prefs.lookbackDays = typed
-            runSyncInBackground(silent = false)
+            runSyncInBackground(silent = false, source = "Ručno")
         }
     }
 
-    private fun runSyncInBackground(silent: Boolean) {
+    private fun runSyncInBackground(silent: Boolean, source: String) {
         binding.btnSyncNow.isEnabled = false
         binding.btnSyncNow.text = "Sinhronizujem..."
         executor.execute {
-            val added = SyncEngine.syncNow(this)
+            var added = 0
+            var errorMsg: String? = null
+            try {
+                added = SyncEngine.syncNow(this, source = source)
+            } catch (e: Exception) {
+                errorMsg = "${e.javaClass.simpleName}: ${e.message}"
+                prefs.lastSyncLog = "[$source] Greška: $errorMsg"
+            }
             runOnUiThread {
                 binding.btnSyncNow.isEnabled = true
                 binding.btnSyncNow.text = "Sinhronizuj sada"
                 updateLastSyncLabel()
                 if (!silent) {
-                    Toast.makeText(
-                        this,
-                        "Sinhronizovano novih događaja: $added",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    val msg = if (errorMsg != null) {
+                        "Greška: $errorMsg"
+                    } else {
+                        "Sinhronizovano novih događaja: $added"
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -267,6 +275,12 @@ class MainActivity : AppCompatActivity() {
         } else {
             val fmt = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault())
             "Poslednja sinhronizacija: ${fmt.format(Date(ts))}"
+        }
+        val log = prefs.lastSyncLog
+        binding.tvSyncDiag.text = if (log.isBlank()) {
+            "Dijagnostika: još nije pokrenuto."
+        } else {
+            log
         }
     }
 
