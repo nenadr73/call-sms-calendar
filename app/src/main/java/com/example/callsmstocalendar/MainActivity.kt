@@ -215,14 +215,10 @@ class MainActivity : AppCompatActivity() {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
 
-        val message = buildString {
-            append("Za pouzdan rad na Honor MagicOS sistemu:
-
-")
-            append("1. Podešavanja > Baterija > Pokretanje aplikacija > isključi 'Automatski' za ovu aplikaciju i uključi sva 3 prekidača.
-")
-            append("2. Optimizacija baterije > Ne dozvoli.
-")
+       val message = buildString {
+            append("Za pouzdan rad na Honor MagicOS sistemu:\n\n")
+            append("1. Podešavanja > Baterija > Pokretanje aplikacija > isključi 'Automatski' za ovu aplikaciju i uključi sva 3 prekidača.\n")
+            append("2. Optimizacija baterije > Ne dozvoli.\n")
             append("3. U pregledu nedavnih aplikacija (Recents) prevuci karticu nadole da je zaključaš.")
         }
 
