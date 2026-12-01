@@ -1,0 +1,245 @@
+package com.example.callsmstocalendar
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.example.callsmstocalendar.databinding.ActivityMainBinding
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var prefs: PrefsManager
+    private val executor = Executors.newSingleThreadExecutor()
+    private var calendars: List<CalendarInfo> = emptyList()
+
+    private val requiredPermissions = arrayOf(
+        Manifest.permission.READ_CALL_LOG,
+        Manifest.permission.READ_SMS,
+        Manifest.permission.RECEIVE_SMS,
+        Manifest.permission.READ_PHONE_STATE,
+        Manifest.permission.READ_CONTACTS,
+        Manifest.permission.READ_CALENDAR,
+        Manifest.permission.WRITE_CALENDAR
+    )
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        updatePermissionStatus()
+        loadCalendars()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        prefs = PrefsManager(this)
+
+        setupSwitches()
+        setupButtons()
+        updatePermissionStatus()
+        loadCalendars()
+        updateLastSyncLabel()
+
+        if (prefs.autoSyncEnabled) {
+            SyncWorker.schedulePeriodic(this)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updatePermissionStatus()
+        updateLastSyncLabel()
+        if (prefs.autoSyncEnabled && hasAllPermissions() && prefs.targetCalendarId > 0) {
+            runSyncInBackground(silent = true)
+        }
+    }
+
+    private fun setupSwitches() {
+        binding.switchAutoSync.isChecked = prefs.autoSyncEnabled
+        binding.switchTrackCalls.isChecked = prefs.trackCalls
+        binding.switchTrackMissed.isChecked = prefs.trackMissedCalls
+        binding.switchTrackSms.isChecked = prefs.trackSms
+        binding.switchIncludeSmsBody.isChecked = prefs.includeSmsBody
+
+        binding.switchAutoSync.setOnCheckedChangeListener { _, isChecked ->
+            prefs.autoSyncEnabled = isChecked
+            if (isChecked) {
+                SyncWorker.schedulePeriodic(this)
+            } else {
+                SyncWorker.cancelPeriodic(this)
+            }
+        }
+        binding.switchTrackCalls.setOnCheckedChangeListener { _, isChecked ->
+            prefs.trackCalls = isChecked
+        }
+        binding.switchTrackMissed.setOnCheckedChangeListener { _, isChecked ->
+            prefs.trackMissedCalls = isChecked
+        }
+        binding.switchTrackSms.setOnCheckedChangeListener { _, isChecked ->
+            prefs.trackSms = isChecked
+        }
+        binding.switchIncludeSmsBody.setOnCheckedChangeListener { _, isChecked ->
+            prefs.includeSmsBody = isChecked
+        }
+    }
+
+    private fun setupButtons() {
+        binding.btnGrantPermissions.setOnClickListener {
+            permissionLauncher.launch(requiredPermissions)
+        }
+
+        binding.btnBatterySettings.setOnClickListener {
+            showHonorBatteryDialog()
+        }
+
+        binding.btnSyncNow.setOnClickListener {
+            if (!hasAllPermissions()) {
+                Toast.makeText(this, "Prvo dodeli sve dozvole.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (prefs.targetCalendarId <= 0L) {
+                Toast.makeText(this, "Izaberi ciljni kalendar.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            runSyncInBackground(silent = false)
+        }
+    }
+
+    private fun runSyncInBackground(silent: Boolean) {
+        binding.btnSyncNow.isEnabled = false
+        executor.execute {
+            val added = SyncEngine.syncNow(this)
+            runOnUiThread {
+                binding.btnSyncNow.isEnabled = true
+                updateLastSyncLabel()
+                if (!silent) {
+                    Toast.makeText(
+                        this,
+                        "Sinhronizovano novih događaja: $added",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun loadCalendars() {
+        calendars = SyncEngine.getWritableCalendars(this)
+        if (calendars.isEmpty()) {
+            val emptyAdapter = ArrayAdapter(
+                this,
+                android.R.layout.simple_spinner_item,
+                listOf("Nema dostupnih kalendara (dodeli dozvolu)")
+            )
+            emptyAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            binding.spinnerCalendars.adapter = emptyAdapter
+            return
+        }
+
+        val labels = calendars.map {
+            val tag = if (it.accountType == "com.google") "Google" else it.accountType
+            "${it.displayName} (${it.accountName} • $tag)"
+        }
+
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        binding.spinnerCalendars.adapter = adapter
+
+        val savedIdx = calendars.indexOfFirst { it.id == prefs.targetCalendarId }
+        if (savedIdx >= 0) {
+            binding.spinnerCalendars.setSelection(savedIdx)
+        } else {
+            prefs.targetCalendarId = calendars.first().id
+        }
+
+        binding.spinnerCalendars.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position in calendars.indices) {
+                    prefs.targetCalendarId = calendars[position].id
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+    }
+
+    private fun updatePermissionStatus() {
+        val missing = requiredPermissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        binding.tvPermissionStatus.text = if (missing.isEmpty()) {
+            "Status: Sve dozvole su odobrene."
+        } else {
+            "Nedostaju dozvole (${missing.size}). Klikni na 'Dodeli dozvole'."
+        }
+        binding.btnGrantPermissions.isEnabled = missing.isNotEmpty()
+    }
+
+    private fun hasAllPermissions(): Boolean {
+        return requiredPermissions.all {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun updateLastSyncLabel() {
+        val ts = prefs.lastSyncRunTime
+        binding.tvLastSync.text = if (ts <= 0L) {
+            "Poslednja sinhronizacija: nikad"
+        } else {
+            val fmt = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault())
+            "Poslednja sinhronizacija: ${fmt.format(Date(ts))}"
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun showHonorBatteryDialog() {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
+
+        val message = buildString {
+            append("Za pouzdan rad na Honor MagicOS sistemu:
+
+")
+            append("1. Podešavanja > Baterija > Pokretanje aplikacija > isključi 'Automatski' za ovu aplikaciju i uključi sva 3 prekidača.
+")
+            append("2. Optimizacija baterije > Ne dozvoli.
+")
+            append("3. U pregledu nedavnih aplikacija (Recents) prevuci karticu nadole da je zaključaš.")
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Honor MagicOS podešavanja")
+            .setMessage(message)
+            .setPositiveButton(if (ignoring) "Otvori podešavanja baterije" else "Isključi optimizaciju") { _, _ ->
+                if (!ignoring) {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                } else {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            }
+            .setNegativeButton("Zatvori", null)
+            .show()
+    }
+}
