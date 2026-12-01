@@ -32,44 +32,22 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_INCLUDE_SMS_BODY, true)
         set(value) = prefs.edit().putBoolean(KEY_INCLUDE_SMS_BODY, value).apply()
 
-    var lastCallTimestamp: Long
-        get() {
-            val saved = prefs.getLong(KEY_LAST_CALL_TS, -1L)
-            if (saved == -1L) {
-                val initial = System.currentTimeMillis() - ONE_HOUR_MS
-                prefs.edit().putLong(KEY_LAST_CALL_TS, initial).apply()
-                return initial
-            }
-            return saved
-        }
-        set(value) = prefs.edit().putLong(KEY_LAST_CALL_TS, value).apply()
-
-    var lastSmsTimestamp: Long
-        get() {
-            val saved = prefs.getLong(KEY_LAST_SMS_TS, -1L)
-            if (saved == -1L) {
-                val initial = System.currentTimeMillis() - ONE_HOUR_MS
-                prefs.edit().putLong(KEY_LAST_SMS_TS, initial).apply()
-                return initial
-            }
-            return saved
-        }
-        set(value) = prefs.edit().putLong(KEY_LAST_SMS_TS, value).apply()
+    var lookbackDays: Int
+        get() = prefs.getInt(KEY_LOOKBACK_DAYS, 7).coerceIn(1, 365)
+        set(value) = prefs.edit().putInt(KEY_LOOKBACK_DAYS, value.coerceIn(1, 365)).apply()
 
     var lastSyncRunTime: Long
         get() = prefs.getLong(KEY_LAST_SYNC_RUN, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SYNC_RUN, value).apply()
 
     companion object {
-        private const val ONE_HOUR_MS = 60 * 60 * 1000L
         private const val KEY_TARGET_CALENDAR_ID = "target_calendar_id"
         private const val KEY_AUTO_SYNC = "auto_sync"
         private const val KEY_TRACK_CALLS = "track_calls"
         private const val KEY_TRACK_MISSED = "track_missed"
         private const val KEY_TRACK_SMS = "track_sms"
         private const val KEY_INCLUDE_SMS_BODY = "include_sms_body"
-        private const val KEY_LAST_CALL_TS = "last_call_ts"
-        private const val KEY_LAST_SMS_TS = "last_sms_ts"
+        private const val KEY_LOOKBACK_DAYS = "lookback_days"
         private const val KEY_LAST_SYNC_RUN = "last_sync_run"
     }
 }

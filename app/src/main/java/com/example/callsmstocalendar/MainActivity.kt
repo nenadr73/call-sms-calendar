@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -16,6 +18,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.example.callsmstocalendar.databinding.ActivityMainBinding
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -51,8 +55,11 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        applySafeInsetsForHonor()
+
         prefs = PrefsManager(this)
 
+        setupLookbackControls()
         setupSwitches()
         setupButtons()
         updatePermissionStatus()
@@ -71,6 +78,51 @@ class MainActivity : AppCompatActivity() {
         if (prefs.autoSyncEnabled && hasAllPermissions() && prefs.targetCalendarId > 0) {
             runSyncInBackground(silent = true)
         }
+    }
+
+    private fun applySafeInsetsForHonor() {
+        val density = resources.displayMetrics.density
+        val extraTopPx = (28 * density).toInt()
+        val sidePx = (20 * density).toInt()
+        val bottomPx = (24 * density).toInt()
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.rootScroll) { _, insets ->
+            val sysBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            binding.mainContainer.setPadding(
+                sidePx + sysBars.left,
+                sysBars.top + extraTopPx,
+                sidePx + sysBars.right,
+                bottomPx + sysBars.bottom
+            )
+            insets
+        }
+    }
+
+    private fun setupLookbackControls() {
+        binding.etLookbackDays.setText(prefs.lookbackDays.toString())
+
+        binding.etLookbackDays.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val parsed = s?.toString()?.toIntOrNull()
+                if (parsed != null && parsed in 1..365) {
+                    prefs.lookbackDays = parsed
+                }
+            }
+        })
+
+        binding.btnDays7.setOnClickListener { setLookbackDays(7) }
+        binding.btnDays30.setOnClickListener { setLookbackDays(30) }
+        binding.btnDays90.setOnClickListener { setLookbackDays(90) }
+    }
+
+    private fun setLookbackDays(days: Int) {
+        prefs.lookbackDays = days
+        binding.etLookbackDays.setText(days.toString())
+        binding.etLookbackDays.setSelection(binding.etLookbackDays.text?.length ?: 0)
     }
 
     private fun setupSwitches() {
@@ -120,16 +172,24 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Izaberi ciljni kalendar.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            val typed = binding.etLookbackDays.text?.toString()?.toIntOrNull()
+            if (typed == null || typed !in 1..365) {
+                Toast.makeText(this, "Unesi broj dana između 1 i 365.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            prefs.lookbackDays = typed
             runSyncInBackground(silent = false)
         }
     }
 
     private fun runSyncInBackground(silent: Boolean) {
         binding.btnSyncNow.isEnabled = false
+        binding.btnSyncNow.text = "Sinhronizujem..."
         executor.execute {
             val added = SyncEngine.syncNow(this)
             runOnUiThread {
                 binding.btnSyncNow.isEnabled = true
+                binding.btnSyncNow.text = "Sinhronizuj sada"
                 updateLastSyncLabel()
                 if (!silent) {
                     Toast.makeText(
@@ -215,7 +275,7 @@ class MainActivity : AppCompatActivity() {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
 
-       val message = buildString {
+        val message = buildString {
             append("Za pouzdan rad na Honor MagicOS sistemu:\n\n")
             append("1. Podešavanja > Baterija > Pokretanje aplikacija > isključi 'Automatski' za ovu aplikaciju i uključi sva 3 prekidača.\n")
             append("2. Optimizacija baterije > Ne dozvoli.\n")

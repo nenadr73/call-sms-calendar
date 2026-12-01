@@ -22,7 +22,7 @@ data class CalendarInfo(
 object SyncEngine {
 
     private const val FIVE_MINUTES_MS = 5 * 60 * 1000L
-    private const val SEVEN_DAYS_MS = 7L * 24 * 60 * 60 * 1000L
+    private const val ONE_DAY_MS = 24L * 60 * 60 * 1000L
     private val LOG_ID_REGEX = Regex("\\[log_id:(call_\\d+|sms_\\d+)\\]")
 
     private class ExistingEventsIndex(
@@ -93,7 +93,7 @@ object SyncEngine {
             return 0
         }
 
-        val sinceMs = System.currentTimeMillis() - SEVEN_DAYS_MS
+        val sinceMs = System.currentTimeMillis() - (prefs.lookbackDays.toLong() * ONE_DAY_MS)
         val existingIndex = loadExistingEventsIndex(context, calendarId, sinceMs - 60_000L)
         var insertedCount = 0
 
