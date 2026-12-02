@@ -245,15 +245,25 @@ class MainActivity : AppCompatActivity() {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         binding.spinnerCalendars.adapter = adapter
 
-        val savedIdx = calendars.indexOfFirst { it.id == prefs.targetCalendarId }
+        val savedId = prefs.targetCalendarId
+        val savedIdx = calendars.indexOfFirst { it.id == savedId }
+        binding.spinnerCalendars.onItemSelectedListener = null
         if (savedIdx >= 0) {
-            binding.spinnerCalendars.setSelection(savedIdx)
-        } else {
-            prefs.targetCalendarId = calendars.first().id
+            binding.spinnerCalendars.setSelection(savedIdx, false)
+        } else if (savedId <= 0L) {
+            val defaultCal = calendars.firstOrNull { it.accountType == "com.google" } ?: calendars.first()
+            prefs.targetCalendarId = defaultCal.id
+            val idx = calendars.indexOf(defaultCal)
+            if (idx >= 0) binding.spinnerCalendars.setSelection(idx, false)
         }
 
+        var ignoreFirstSelection = true
         binding.spinnerCalendars.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (ignoreFirstSelection) {
+                    ignoreFirstSelection = false
+                    return
+                }
                 if (position in calendars.indices) {
                     prefs.targetCalendarId = calendars[position].id
                 }

@@ -33,6 +33,7 @@ object SyncEngine {
     private const val FIVE_MINUTES_MS = 5 * 60 * 1000L
     private const val ONE_DAY_MS = 24L * 60 * 60 * 1000L
     private const val DEDUP_BUCKET_MS = 10_000L
+    private const val MAX_EVENTS_PER_SYNC = 30
     private val LOG_ID_REGEX = Regex("\\[log_id:(call_\\d+|sms_\\d+)\\]")
 
     private class ExistingEventsIndex(
@@ -61,6 +62,7 @@ object SyncEngine {
         var filteredOut: Int = 0,
         var alreadyExists: Int = 0,
         var inserted: Int = 0,
+        var deferredByLimit: Int = 0,
         var failed: Int = 0,
         var newestDateMs: Long = 0L,
         val sampleInserted: MutableList<String> = mutableListOf(),
@@ -212,15 +214,19 @@ object SyncEngine {
         diag.append("Postojećih u kalendaru: ${existingIndex.totalRows} (log_id: ${existingIndex.logIds.size})\n")
 
         var insertedCount = 0
+        var totalDeferred = 0
 
         if ((prefs.trackCalls || prefs.trackMissedCalls) &&
             hasPermission(context, Manifest.permission.READ_CALL_LOG)
         ) {
-            val callStats = syncCalls(context, prefs, calendarId, sinceMs, existingIndex, fmt)
+            val callsBudget = if (prefs.trackSms) 20 else MAX_EVENTS_PER_SYNC
+            val callStats = syncCalls(context, prefs, calendarId, sinceMs, existingIndex, fmt, callsBudget)
             insertedCount += callStats.inserted
+            totalDeferred += callStats.deferredByLimit
             diag.append(
                 "Pozivi: nađeno=${callStats.total}, postoji=${callStats.alreadyExists}, " +
-                    "filter=${callStats.filteredOut}, upisano=${callStats.inserted}, greške=${callStats.failed}\n"
+                    "filter=${callStats.filteredOut}, upisano=${callStats.inserted}, " +
+                    "čeka=${callStats.deferredByLimit}, greške=${callStats.failed}\n"
             )
             if (callStats.newestDateMs > 0L) {
                 diag.append("  Najnoviji poziv u telefonu: ${fmt.format(Date(callStats.newestDateMs))}\n")
@@ -230,17 +236,24 @@ object SyncEngine {
         }
 
         if (prefs.trackSms && hasPermission(context, Manifest.permission.READ_SMS)) {
-            val smsStats = syncSms(context, prefs, calendarId, sinceMs, existingIndex, fmt)
+            val smsBudget = (MAX_EVENTS_PER_SYNC - insertedCount).coerceAtLeast(0)
+            val smsStats = syncSms(context, prefs, calendarId, sinceMs, existingIndex, fmt, smsBudget)
             insertedCount += smsStats.inserted
+            totalDeferred += smsStats.deferredByLimit
             diag.append(
                 "SMS: nađeno=${smsStats.total}, postoji=${smsStats.alreadyExists}, " +
-                    "filter=${smsStats.filteredOut}, upisano=${smsStats.inserted}, greške=${smsStats.failed}\n"
+                    "filter=${smsStats.filteredOut}, upisano=${smsStats.inserted}, " +
+                    "čeka=${smsStats.deferredByLimit}, greške=${smsStats.failed}\n"
             )
             if (smsStats.newestDateMs > 0L) {
                 diag.append("  Najnoviji SMS u telefonu: ${fmt.format(Date(smsStats.newestDateMs))}\n")
             }
             smsStats.error?.let { diag.append("  Greška SMS: $it\n") }
             smsStats.sampleInserted.forEach { diag.append("  + $it\n") }
+        }
+
+        if (totalDeferred > 0) {
+            diag.append("Zaštita limita: max $MAX_EVENTS_PER_SYNC/sync (preostalo $totalDeferred starijih, dopuniće se postepeno).\n")
         }
 
         if (calInfo != null && (insertedCount > 0 || source == "Ručno")) {
@@ -306,7 +319,8 @@ object SyncEngine {
         calendarId: Long,
         sinceMs: Long,
         existingIndex: ExistingEventsIndex,
-        fmt: SimpleDateFormat
+        fmt: SimpleDateFormat,
+        maxInsert: Int
     ): CategoryStats {
         val stats = CategoryStats()
 
@@ -325,7 +339,7 @@ object SyncEngine {
                 projection,
                 "${CallLog.Calls.DATE} >= ?",
                 arrayOf(sinceMs.toString()),
-                "${CallLog.Calls.DATE} ASC"
+                "${CallLog.Calls.DATE} DESC"
             )?.use { cursor ->
                 val idxId = cursor.getColumnIndexOrThrow(CallLog.Calls._ID)
                 val idxNum = cursor.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
@@ -374,6 +388,11 @@ object SyncEngine {
                         continue
                     }
 
+                    if (stats.inserted >= maxInsert) {
+                        stats.deferredByLimit++
+                        continue
+                    }
+
                     val endMs = if (!isMissed && durationSec > 0) {
                         dateMs + (durationSec * 1000L)
                     } else {
@@ -413,7 +432,8 @@ object SyncEngine {
         calendarId: Long,
         sinceMs: Long,
         existingIndex: ExistingEventsIndex,
-        fmt: SimpleDateFormat
+        fmt: SimpleDateFormat,
+        maxInsert: Int
     ): CategoryStats {
         val stats = CategoryStats()
 
@@ -431,7 +451,7 @@ object SyncEngine {
                 projection,
                 "${Telephony.Sms.DATE} >= ?",
                 arrayOf(sinceMs.toString()),
-                "${Telephony.Sms.DATE} ASC"
+                "${Telephony.Sms.DATE} DESC"
             )?.use { cursor ->
                 val idxId = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
                 val idxAddr = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
@@ -467,6 +487,11 @@ object SyncEngine {
 
                     if (existingIndex.contains(logId, dateMs, title)) {
                         stats.alreadyExists++
+                        continue
+                    }
+
+                    if (stats.inserted >= maxInsert) {
+                        stats.deferredByLimit++
                         continue
                     }
 
