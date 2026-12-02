@@ -74,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updatePermissionStatus()
+        loadCalendars()
         updateLastSyncLabel()
         if (prefs.autoSyncEnabled && hasAllPermissions() && prefs.targetCalendarId > 0) {
             runSyncInBackground(silent = true, source = "Otvaranje")
@@ -163,6 +164,17 @@ class MainActivity : AppCompatActivity() {
             showHonorBatteryDialog()
         }
 
+        binding.btnRefreshCalendars.setOnClickListener {
+            SyncEngine.requestAllGoogleCalendarSync(this)
+            loadCalendars()
+            Toast.makeText(this, "Lista kalendara osvežena (${calendars.size}).", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnClearLog.setOnClickListener {
+            prefs.clearSyncLog()
+            updateLastSyncLabel()
+        }
+
         binding.btnSyncNow.setOnClickListener {
             if (!hasAllPermissions()) {
                 Toast.makeText(this, "Prvo dodeli sve dozvole.", Toast.LENGTH_SHORT).show()
@@ -192,7 +204,7 @@ class MainActivity : AppCompatActivity() {
                 added = SyncEngine.syncNow(this, source = source)
             } catch (e: Exception) {
                 errorMsg = "${e.javaClass.simpleName}: ${e.message}"
-                prefs.lastSyncLog = "[$source] Greška: $errorMsg"
+                prefs.appendSyncLog("[$source] Greška: $errorMsg")
             }
             runOnUiThread {
                 binding.btnSyncNow.isEnabled = true

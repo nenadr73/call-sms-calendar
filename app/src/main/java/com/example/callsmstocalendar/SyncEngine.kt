@@ -154,6 +154,24 @@ object SyncEngine {
         }
     }
 
+    fun requestAllGoogleCalendarSync(context: Context) {
+        val googleAccounts = getWritableCalendars(context)
+            .filter { it.accountType == "com.google" && it.accountName.isNotBlank() }
+            .map { it.accountName }
+            .distinct()
+        for (name in googleAccounts) {
+            try {
+                val account = Account(name, "com.google")
+                val extras = Bundle().apply {
+                    putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
+                    putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
+                }
+                ContentResolver.requestSync(account, CalendarContract.AUTHORITY, extras)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     @Synchronized
     fun syncNow(context: Context, source: String = "Auto"): Int {
         val prefs = PrefsManager(context)
@@ -165,14 +183,14 @@ object SyncEngine {
 
         if (calendarId <= 0L) {
             diag.append("Greška: Nije izabran ciljni kalendar (ID=$calendarId).")
-            prefs.lastSyncLog = diag.toString()
+            prefs.appendSyncLog(diag.toString())
             return 0
         }
         if (!hasPermission(context, Manifest.permission.WRITE_CALENDAR) ||
             !hasPermission(context, Manifest.permission.READ_CALENDAR)
         ) {
             diag.append("Greška: Nedostaje dozvola za kalendar.")
-            prefs.lastSyncLog = diag.toString()
+            prefs.appendSyncLog(diag.toString())
             return 0
         }
 
@@ -230,7 +248,7 @@ object SyncEngine {
         }
 
         prefs.lastSyncRunTime = System.currentTimeMillis()
-        prefs.lastSyncLog = diag.toString().trimEnd()
+        prefs.appendSyncLog(diag.toString())
         return insertedCount
     }
 

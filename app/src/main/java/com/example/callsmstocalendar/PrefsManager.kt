@@ -44,6 +44,23 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_LAST_SYNC_LOG, "") ?: ""
         set(value) = prefs.edit().putString(KEY_LAST_SYNC_LOG, value).apply()
 
+    fun appendSyncLog(entry: String, maxLines: Int = 500) {
+        val cleanEntry = entry.trim()
+        if (cleanEntry.isEmpty()) return
+        val existing = lastSyncLog.trim()
+        val combined = if (existing.isEmpty()) {
+            cleanEntry
+        } else {
+            "$cleanEntry\n────────────────────\n$existing"
+        }
+        val lines = combined.lineSequence().take(maxLines).joinToString("\n")
+        lastSyncLog = lines
+    }
+
+    fun clearSyncLog() {
+        lastSyncLog = ""
+    }
+
     companion object {
         private const val KEY_TARGET_CALENDAR_ID = "target_calendar_id"
         private const val KEY_AUTO_SYNC = "auto_sync"

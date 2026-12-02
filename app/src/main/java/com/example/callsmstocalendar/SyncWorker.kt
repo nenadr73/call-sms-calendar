@@ -23,7 +23,7 @@ class SyncWorker(
         try {
             SyncEngine.syncNow(applicationContext, source = "Pozadina")
         } catch (e: Exception) {
-            prefs.lastSyncLog = "[Pozadina] Greška: ${e.javaClass.simpleName}: ${e.message}"
+            prefs.appendSyncLog("[Pozadina] Greška: ${e.javaClass.simpleName}: ${e.message}")
         }
         return Result.success()
     }
