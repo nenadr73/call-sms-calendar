@@ -225,7 +225,8 @@ class MainActivity : AppCompatActivity() {
 
         val labels = calendars.map {
             val tag = if (it.accountType == "com.google") "Google" else it.accountType
-            "${it.displayName} (${it.accountName} • $tag)"
+            val syncWarn = if (it.syncEvents == 0) " [SYNC OFF]" else ""
+            "${it.displayName} (${it.accountName} • $tag)$syncWarn"
         }
 
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)

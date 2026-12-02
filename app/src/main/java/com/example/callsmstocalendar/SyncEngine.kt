@@ -1,10 +1,14 @@
 package com.example.callsmstocalendar
 
 import android.Manifest
+import android.accounts.Account
+import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
 import android.provider.CallLog
 import android.provider.CalendarContract
 import android.provider.ContactsContract
@@ -28,20 +32,27 @@ object SyncEngine {
 
     private const val FIVE_MINUTES_MS = 5 * 60 * 1000L
     private const val ONE_DAY_MS = 24L * 60 * 60 * 1000L
+    private const val DEDUP_BUCKET_MS = 10_000L
     private val LOG_ID_REGEX = Regex("\\[log_id:(call_\\d+|sms_\\d+)\\]")
 
     private class ExistingEventsIndex(
         val logIds: MutableSet<String> = HashSet(),
         val startAndTitle: MutableSet<Pair<Long, String>> = HashSet(),
+        val bucketAndTitle: MutableSet<Pair<Long, String>> = HashSet(),
         var totalRows: Int = 0
     ) {
         fun contains(logId: String, dtStart: Long, title: String): Boolean {
-            return logIds.contains(logId) || startAndTitle.contains(dtStart to title)
+            if (logIds.contains(logId) || startAndTitle.contains(dtStart to title)) return true
+            val bucket = dtStart / DEDUP_BUCKET_MS
+            return bucketAndTitle.contains(bucket to title) ||
+                bucketAndTitle.contains((bucket - 1) to title) ||
+                bucketAndTitle.contains((bucket + 1) to title)
         }
 
         fun add(logId: String, dtStart: Long, title: String) {
             logIds.add(logId)
             startAndTitle.add(dtStart to title)
+            bucketAndTitle.add((dtStart / DEDUP_BUCKET_MS) to title)
         }
     }
 
@@ -105,8 +116,42 @@ object SyncEngine {
             return emptyList()
         }
 
-        // Prioritize Google calendars first
-        return list.sortedByDescending { it.accountType == "com.google" }
+        // Prioritize Google calendars with sync enabled first
+        return list.sortedWith(
+            compareByDescending<CalendarInfo> { it.accountType == "com.google" }
+                .thenByDescending { it.syncEvents == 1 }
+        )
+    }
+
+    private fun ensureCalendarSyncEnabled(context: Context, calInfo: CalendarInfo, diag: StringBuilder) {
+        if (calInfo.syncEvents == 1 && calInfo.visible == 1) return
+        try {
+            val uri = ContentUris.withAppendedId(CalendarContract.Calendars.CONTENT_URI, calInfo.id)
+            val values = ContentValues().apply {
+                put(CalendarContract.Calendars.SYNC_EVENTS, 1)
+                put(CalendarContract.Calendars.VISIBLE, 1)
+            }
+            val updated = context.contentResolver.update(uri, values, null, null)
+            diag.append("Auto-uključivanje sync=1: updated=$updated\n")
+        } catch (e: Exception) {
+            diag.append("Auto-uključivanje sync=1 greška: ${e.javaClass.simpleName}: ${e.message}\n")
+        }
+    }
+
+    private fun requestCalendarAccountSync(calInfo: CalendarInfo, diag: StringBuilder) {
+        if (calInfo.accountName.isBlank() || calInfo.accountType.isBlank()) return
+        if (calInfo.accountType == CalendarContract.ACCOUNT_TYPE_LOCAL) return
+        try {
+            val account = Account(calInfo.accountName, calInfo.accountType)
+            val extras = Bundle().apply {
+                putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
+                putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
+            }
+            ContentResolver.requestSync(account, CalendarContract.AUTHORITY, extras)
+            diag.append("Poslat zahtev za Google Calendar sync.\n")
+        } catch (e: Exception) {
+            diag.append("requestSync greška: ${e.javaClass.simpleName}\n")
+        }
     }
 
     @Synchronized
@@ -131,8 +176,12 @@ object SyncEngine {
             return 0
         }
 
-        val calInfo = getWritableCalendars(context).firstOrNull { it.id == calendarId }
+        var calInfo = getWritableCalendars(context).firstOrNull { it.id == calendarId }
         if (calInfo != null) {
+            if (calInfo.syncEvents == 0 || calInfo.visible == 0) {
+                ensureCalendarSyncEnabled(context, calInfo, diag)
+                calInfo = getWritableCalendars(context).firstOrNull { it.id == calendarId } ?: calInfo
+            }
             diag.append("Kalendar: #${calInfo.id} ${calInfo.displayName} (${calInfo.accountName}) vis=${calInfo.visible} sync=${calInfo.syncEvents}\n")
         } else {
             diag.append("UPOZORENJE: Kalendar #$calendarId nije nađen među upisivim kalendarima!\n")
@@ -176,6 +225,10 @@ object SyncEngine {
             smsStats.sampleInserted.forEach { diag.append("  + $it\n") }
         }
 
+        if (calInfo != null && (insertedCount > 0 || source == "Ručno")) {
+            requestCalendarAccountSync(calInfo, diag)
+        }
+
         prefs.lastSyncRunTime = System.currentTimeMillis()
         prefs.lastSyncLog = diag.toString().trimEnd()
         return insertedCount
@@ -217,6 +270,7 @@ object SyncEngine {
                     val desc = cursor.getString(idxDesc) ?: ""
 
                     index.startAndTitle.add(dtStart to title)
+                    index.bucketAndTitle.add((dtStart / DEDUP_BUCKET_MS) to title)
                     LOG_ID_REGEX.find(desc)?.groupValues?.getOrNull(1)?.let { logId ->
                         index.logIds.add(logId)
                     }
