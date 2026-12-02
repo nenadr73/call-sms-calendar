@@ -17,16 +17,23 @@ Lagana Android (Kotlin) aplikacija za automatsko beleženje dolaznih, odlaznih, 
 
 ---
 
-## Kako napraviti i instalirati APK
+## Preuzimanje i instalacija APK-a
 
-### Opcija 1: GitHub Actions (preporučeno — bez instaliranja alata na računar)
-1. Otvori tab **Actions** u ovom repozitorijumu.
-2. Izaberi poslednji uspešan run workflow-a **Build Android APK** (ili ga pokreni ručno preko *Run workflow*).
-3. U sekciji **Artifacts** preuzmi **`CallSmsToCalendar-APK`**, raspakuj `.zip` i instaliraj `.apk` na telefon.
+### Najlakše: Preuzimanje gotovog APK-a (javno, bez naloga)
+1. Otvori stranicu **[Releases](https://github.com/nenadr73/call-sms-calendar/releases/latest)**.
+2. Preuzmi fajl **`CallSmsToCalendar-v*.apk`** direktno na telefon i instaliraj ga.
 
-> **Direktan update bez deinstalacije:** Repozitorijum koristi fiksni `app/debug.keystore` i automatski povećava `versionCode` / `versionName` na osnovu `GITHUB_RUN_NUMBER`, pa se svaka nova verzija instalira direktno preko postojeće bez gubitka podešavanja i dozvola.
+> **Direktan update bez deinstalacije:** Repozitorijum koristi fiksni `app/debug.keystore` i automatski povećava `versionCode` / `versionName`, pa se svaka nova verzija instalira direktno preko postojeće bez gubitka podešavanja i dozvola.
 
-### Opcija 2: Android Studio / Gradle lokalno
+### Kako objaviti novu javnu verziju (za autora)
+Dovoljno je da napraviš i push-uješ git tag u formatu `v*` (npr. `v1.1`):
+```bash
+git tag v1.1
+git push origin v1.1
+```
+GitHub Actions će automatski napraviti APK i objaviti ga kao javni **Release**.
+
+### Lokalni build (Android Studio / Gradle)
 1. Otvori projekat u Android Studiju (JDK 17, `compileSdk = 35`, `minSdk = 26`).
 2. Pokreni **Build → Build Bundle(s) / APK(s) → Build APK(s)** ili iz terminala:
    ```bash
